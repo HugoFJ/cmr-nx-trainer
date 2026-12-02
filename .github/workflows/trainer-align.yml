@@ -1,0 +1,40 @@
+name: Align header action buttons
+on:
+  push:
+    paths:
+      - '.github/workflows/trainer-align.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Align buttons with selectors
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('index.html')
+          s=p.read_bytes().decode('utf-8')
+          old=s
+          a='header .toolbar{margin:0;flex:1;align-items:center;'
+          b='header .toolbar{margin:0;flex:1;align-items:flex-end;'
+          assert s.count(a)==1
+          s=s.replace(a,b,1)
+          assert s.count('</style>')==1
+          s=s.replace('</style>','header .toolbar select,header .toolbar button{height:34px}header .toolbar .score{align-self:flex-end;line-height:34px}</style>',1)
+          assert old[old.index('<script>'):]==s[s.index('<script>'):]
+          p.write_bytes(s.encode('utf-8'))
+          p=Path('PROJECT_STATUS.md')
+          s=p.read_text()
+          a='## Outstanding work (verify against repository first)'
+          assert s.count(a)==1
+          p.write_text(s.replace(a,'- Header action buttons bottom-aligned with selectors and given matching control heights. CSS-only change; browser verification pending.\n\n'+a))
+          PY
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html PROJECT_STATUS.md
+          git commit -m "Align New exercise and Reset panel with dropdowns"
+          git push origin HEAD:main
