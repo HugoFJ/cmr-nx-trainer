@@ -14,11 +14,11 @@ Updated: 2026-12-02
 
 - Header action buttons bottom-aligned with selectors and given matching control heights. CSS-only change; browser verification pending.
 
+- Destination-based guided assessment committed as 625c54d. Both panels use verified route origins and destination blocks; mandatory intermediate calls and locomotive release retained. Corrected Buddleia bay to New Siding. All 16 baseline journeys, six alternative journeys and disconnected movement rejection passed the server-side harness before commit. Browser review remains pending.
+
 ## Outstanding work (verify against repository first)
 1. Browser-test layout, exercise selection, panel stability and Pages deployment.
-3. Use clockwise/anti-clockwise terminology, not north/south.
-4. Exercise 4 must accept both CSJ-04 and CSJ-05 routes (main/slow alternatives). Verify other legitimate alternative routes.
-5. Parcels bay exercise destination must be Buddleia New Siding, not the separate Parcels track; prior exercise 7 alternate approaches BUD-02/BUD-03 require revalidation against corrected destination.
+2. Browser-test alternative journeys, mandatory stops, direction and occupancy behaviour; review any additional operationally valid routes not covered by the existing verified route data.
 6. Preserve existing working routes, panel artwork, controls and CRS exercises. Test changes before publication.
 
 ## Working rules
@@ -26,4 +26,4 @@ Updated: 2026-12-02
 - Do one checkpoint at a time; test and commit each verified change, update this file.
 - Do not reload full JMRI XML files or dump full application source into chat.
 - Do not claim local tests or deployment without verification.
-- Next checkpoint: browser-test published layout; then address direction terminology and route alternatives separately.
+- Next checkpoint: browser-test the published trainer on both panels. Do not change verified route definitions unless a specific discrepancy is found.
