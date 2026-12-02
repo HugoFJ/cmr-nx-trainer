@@ -10,6 +10,8 @@ Updated: 2026-12-02
 ## Completed
 - Layout and named exercise selector committed as d450e5a. GitHub Actions applied a small server-side patch to avoid the 5.8 MB HTML upload failure. Embedded data preservation, layout order and JavaScript syntax checks passed before commit. Browser testing and Pages deployment remain unverified.
 
+- Main header correction: selectors and route count moved into the actual header; no change to script or panel data. Static structure validated. Live deployment and visual verification pending.
+
 ## Outstanding work (verify against repository first)
 1. Browser-test layout, exercise selection, panel stability and Pages deployment.
 3. Use clockwise/anti-clockwise terminology, not north/south.
