@@ -1,0 +1,55 @@
+name: Apply trainer layout checkpoint
+on:
+  push:
+    paths:
+      - '.github/workflows/trainer-layout.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch and validate
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('index.html')
+          original=p.read_bytes()
+          s=original.decode('utf-8')
+          def replace(a,b):
+              global s
+              assert s.count(a)==1, a
+              s=s.replace(a,b)
+          replace('<button id="exercise">New exercise</button>','<div><label for="exercise-choice">Exercise</label><select id="exercise-choice" disabled><option value="">Select guided mode</option></select></div><button id="exercise">New exercise</button>')
+          brief=re.search(r'<section class="brief">.*?</section>',s).group()
+          replace(brief,'')
+          replace('<section class="bottom">',brief+'\n<section class="bottom">')
+          replace('.toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap}', '.toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:16px}.toolbar select{max-width:100%}#exercise-choice{width:min(340px,75vw)}')
+          replace("function exercise(){active=[];occupied.clear();pendingClears.clear();","function exercise(chosenIndex){active=[];occupied.clear();pendingClears.clear();")
+          replace("lastExercise=(lastExercise+1)%list.length;target={...list[lastExercise],index:0};$('prompt-label').textContent=`OPERATING EXERCISE","if(!list.length)return;lastExercise=Number.isInteger(chosenIndex)&&chosenIndex>=0&&chosenIndex<list.length?chosenIndex:(lastExercise+1)%list.length;target={...list[lastExercise],index:0};$('exercise-choice').disabled=false;$('exercise-choice').value=String(lastExercise);$('prompt-label').textContent=`OPERATING EXERCISE")
+          replace("function changeMode(){if($('mode').value==='guided')exercise();else{target=null;trainBlock=null;coachBlock=null;","function changeMode(){if($('mode').value==='guided')exercise();else{$('exercise-choice').disabled=true;$('exercise-choice').value='';target=null;trainBlock=null;coachBlock=null;")
+          replace("boot().catch(e=>","""function initExerciseSelector(){
+           const list=(data.panel==='main'?mainExercises:exercises).filter(e=>e.steps.every(([a,b])=>data.routes.some(r=>r.a===a&&r.b===b&&r.verified)));
+           const choice=$('exercise-choice');
+           choice.replaceChildren(new Option('Select an exercise',''));
+           list.forEach((e,i)=>choice.add(new Option(e.name,String(i))));
+           choice.disabled=$('mode').value!=='guided';
+           choice.onchange=()=>{if(choice.value!==''){$('mode').value='guided';exercise(Number(choice.value));}};
+          }
+          boot().then(initExerciseSelector).catch(e=>""")
+          def payload(x): return x[x.index('const PANEL_DATA='):x.index('let data,selected')]
+          assert payload(s)==payload(original.decode('utf-8'))
+          assert s.index('class="toolbar"')<s.index('class="panel-wrap"')<s.index('class="brief"')<s.index('class="bottom"')
+          p.write_bytes(s.encode('utf-8'))
+          Path('/tmp/trainer-check.js').write_text(s.split('<script>',1)[1].rsplit('</script>',1)[0])
+          PY
+          node --check /tmp/trainer-check.js
+      - name: Commit validated patch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "Stabilise trainer layout and add named exercise selector"
+          git push origin HEAD:main
