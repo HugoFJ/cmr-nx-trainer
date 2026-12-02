@@ -12,6 +12,8 @@ Updated: 2026-12-02
 
 - Main header correction: selectors and route count moved into the actual header; no change to script or panel data. Static structure validated. Live deployment and visual verification pending.
 
+- Header action buttons bottom-aligned with selectors and given matching control heights. CSS-only change; browser verification pending.
+
 ## Outstanding work (verify against repository first)
 1. Browser-test layout, exercise selection, panel stability and Pages deployment.
 3. Use clockwise/anti-clockwise terminology, not north/south.
