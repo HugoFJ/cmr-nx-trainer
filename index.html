@@ -26,7 +26,7 @@ const exercises=[
  {name:'Signal a passenger train from Cornwall Road Platform 2 to Windy Corner Platform 2.',steps:[['NX-CRS-03','NX-CRS-22'],['NX-CRS-22','NX-WIN-01'],['NX-WIN-01','NX-WIN-03']]},
  {name:'Signal a passenger train from Windy Corner Platform 1 into Cornwall Road Platform 1.',steps:[['NX-WIN-02','NX-CRS-24'],['NX-CRS-24','NX-CRS-16'],['NX-CRS-16','NX-CRS-04B']]},
  {name:'Signal a passenger train from Windy Corner Platform 1 into Cornwall Road Platform 2.',steps:[['NX-WIN-02','NX-CRS-24'],['NX-CRS-24','NX-CRS-17'],['NX-CRS-17','NX-CRS-06B']]},
- {name:'Shunt stock from the goods loop into the carriage sidings.',steps:[['NX-CRS-16','NX-CRS-05'],['NX-CRS-02','NX CRS-15 #B']],briefs:['Draw the stock out of the goods loop onto the release road.','Reverse the stock from the release road into the carriage sidings.']},
+ {name:'Shunt stock from the goods loop into the carriage sidings.',steps:[['NX-CRS-16','NX-CRS-05'],['NX-CRS-02','NX CRS-15 #B']],briefs:['Choose a suitable shunting route out of the goods loop.','Reverse as required and shunt the stock into the carriage sidings.']},
  {name:'Arrive at Platform 1, release the locomotive and send it to the engine shed.',steps:[['NX-WIN-02','NX-CRS-24'],['NX-CRS-24','NX-CRS-17'],['NX-CRS-17','NX-CRS-04B'],['NX-CRS-04','NX-CRS-02'],['NX-CRS-02','NX-CRS-20'],['NX-CRS-16','NX-CRS-09B']],briefs:['Bring the passenger train from Windy Corner towards Cornwall Road.','Continue along the Up main.','Bring the train into Platform 1.','Uncouple the locomotive, leaving the carriages in Platform 1. Move the locomotive onto the release road.','Draw the locomotive back along the release road into the goods loop.','Reverse the light engine from the goods loop into the engine shed.'],coachAfter:3},
  {name:'Bring a light engine out of the shed to Platform 2.',steps:[['NX-CRS-09','NX-CRS-20'],['NX-CRS-16','NX-CRS-06B']],briefs:['Bring the light engine out of the engine shed into the goods loop.','Reverse the light engine into Platform 2.']},
  {name:'Dispatch a train from Platform 3B towards Castle Hill Junction.',steps:[['NX-CRS-07','NX-CRS-22'],['NX-CRS-22','NX-WIN-01'],['NX-WIN-01','NX CHJ-02 (CRS Panel)']],briefs:['Set the departure from Platform 3B onto the Down main.','Continue towards Windy Corner.','Signal the train through Windy Corner towards Castle Hill Junction with Line Clear.']}
@@ -40,7 +40,11 @@ function routeBlocks(r){return r.orderedBlocks?.length?r.orderedBlocks.slice(1):
 let pendingRequest=null;
 let coachBlock=null;
 const pendingClears=new Set();
-function stageHint(){if(!target)return;const brief=target.briefs?.[target.index];$('hint').textContent=`Stage ${target.index+1} of ${target.steps.length}: ${brief||'Set the next route towards the destination.'} Set the NX route, mark the block the train occupies, then clear each block behind it once the train is completely clear. Leave any standing stock marked occupied.`}
+function stageHint(){
+  if(!target)return;
+  const goal=target.goals[target.index];
+  $('hint').textContent=(goal?.hint||'Choose a valid route towards the requested destination.')+' Set the NX route, move the train using block detection, and clear the blocks behind it. Reversals and alternative verified routes are permitted where appropriate.';
+}
 function routeCost(r){return routeBlocks(r).reduce((sum,n)=>sum+(data.blockInfo[n]?.metric??50),0)}
 function routeChain(a,b,onlyActive=false){
     const q=[{n:a,path:[],cost:0}],best=new Map([[a,0]]);
@@ -58,8 +62,61 @@ function routeChain(a,b,onlyActive=false){
 function selectedState(r){return r.setting?'setting':r.entered?'occupied / releasing':'reserved'}
 function updateIcons(){for(const [id,{g,icon,b}] of buttonEls){const related=active.filter(r=>(r.a===id&&!r.entered)||r.b===id),flashing=selected===id||related.some(r=>r.setting)||pendingRequest?.end===id;const lit=flashing?flash:related.length>0;g.classList.toggle('selected',flashing&&flash);g.classList.toggle('active',lit);if(b.dark)icon.setAttribute('href',lit&&b.lit?b.lit:b.dark)}for(const {g,icon,b} of blockEls.values()){const on=b.blocks.some(n=>occupied.has(n));g.classList.toggle('active',on);icon.setAttribute('href',on&&b.lit?b.lit:b.dark)}for(const {s,i} of signalEls){const r=active.find(r=>!r.setting&&!r.entered&&short(r.a)===s.id);const a=s.aspects;let k;if(s.kind==='mast'){k=r?(a.Caution?'Caution':a.Proceed?'Proceed':a.Off?'Off':'On'):(a.Danger?'Danger':a.On?'On':a.Held?'Held':Object.keys(a)[0]);if(r&&active.some(q=>!q.setting&&!q.entered&&q.a===r.b)&&a.Proceed)k='Proceed'}else{k='dark';if(s.id.endsWith('-P1')&&active.some(r=>!r.setting&&!r.entered&&short(r.a)===s.id.slice(0,-3)&&r.edges.some(j=>data.edges[j].state==='reverse')))k='lunar'}i.setAttribute('href',a[k]||Object.values(a)[0])}}
 function render(){updateIcons();for(let i=0;i<trackEls.length;i++){const e=data.edges[i],b=data.blockInfo[e.block]||{},reserved=active.some(r=>routeBlocks(r).includes(e.block)&&!r.released.has(e.block)),setting=active.some(r=>r.setting&&routeBlocks(r).includes(e.block));trackEls[i].style.stroke=occupied.has(e.block)?b.occupied||'red':setting?'green':reserved?b.reserved||'yellow':b.normal||'white';trackEls[i].style.strokeWidth=e.kind==='junction'?3:e.main?6:4;if(e.turnout){const state=active.flatMap(r=>r.edges.map(j=>data.edges[j])).find(x=>x.turnout===e.turnout)?.state||'normal';trackEls[i].style.opacity=state===e.state?1:.28}}const list=$('routes');list.replaceChildren();if(!active.length)list.textContent='No routes set.';for(const r of active){const row=document.createElement('div');row.className='route-row';row.textContent=`${short(r.a)} to ${short(r.b)} · ${selectedState(r)}`;list.append(row)}$('count').textContent=score}
-function progressExercise(r){if(!target)return;const step=target.steps[target.index];if(step[0]===r.a&&step[1]===r.b){target.index++;if(target.coachAfter===target.index){coachBlock='CRS-01<>CRS-NT70 (P)';occupied.add(coachBlock);}if(target.index===target.steps.length){$('prompt').textContent='Exercise complete';$('hint').textContent='Train has arrived. Select New exercise to start again.';target=null}else stageHint()}}
-function toggleBlock(b){if(coachBlock&&b.blocks.includes(coachBlock)&&occupied.has(coachBlock)){status('Carriages remain occupied in Platform 1 for this exercise.',true);return}const already=b.blocks.some(n=>occupied.has(n));for(const n of b.blocks){if(already){occupied.delete(n);pendingClears.delete(n)}else occupied.add(n)}status(`${already?'Cleared':'Occupied'}: ${b.blocks.join(', ')}`);if(!already){for(const r of [...active]){if(r.setting)continue;const blocks=routeBlocks(r);let furthest=-1;for(const n of b.blocks)furthest=Math.max(furthest,blocks.indexOf(n));if(furthest<0)continue;const step=target?.steps[target.index];if(step&&step[0]===r.a&&step[1]===r.b){if(trainBlock&&trainBlock!==blocks[furthest]&&trainBlock!==coachBlock&&occupied.has(trainBlock))pendingClears.add(trainBlock);trainBlock=blocks[furthest]}r.entered=true;for(let j=0;j<=furthest;j++)r.released.add(blocks[j]);if(furthest===blocks.length-1){progressExercise(r);release(r,'Route cleared by block detection')}}}render()}
+function guidedGoals(e,d){
+  const route=(i)=>d.routes.find(r=>r.verified&&r.a===e.steps[i][0]&&r.b===e.steps[i][1]);
+  const end=i=>route(i).orderedBlocks.at(-1);
+  const final={block:end(e.steps.length-1),hint:'Bring the train into the requested destination.'};
+  if(e.coachAfter)return [
+    {block:end(e.coachAfter-1),hint:'Arrive in Platform 1 before releasing the locomotive.',coach:true},
+    {block:end(e.coachAfter),hint:'Uncouple the locomotive, leave the stock in Platform 1 and move onto the release road.'},
+    {...final,hint:'Move the light engine to the engine shed.'}
+  ];
+  if(e.name.includes('via Buddleia platform 3'))return [{block:end(1),hint:'Call at Buddleia Platform 3.'},final];
+  if(e.name.includes('via the slow line'))return [{block:'SEJ to BUD UP Slow Shunt',hint:'Use the slow line towards Buddleia.'},final];
+  return [final];
+}
+function progressExercise(r){
+  if(!target||!r.guidedMoved)return;
+  const goal=target.goals[target.index];
+  if(trainBlock!==goal.block)return;
+  if(goal.coach){coachBlock='CRS-01<>CRS-NT70 (P)';occupied.add(coachBlock);pendingClears.delete(coachBlock);}
+  target.index++;
+  if(target.index===target.goals.length){target.arrived=true;finishGuidedIfClear()}else stageHint();
+}
+function finishGuidedIfClear(){
+  if(!target?.arrived)return;
+  if([...pendingClears].some(n=>n!==coachBlock&&occupied.has(n))){
+    $('hint').textContent='Destination reached. Clear the blocks behind the train before completing the exercise.';return;
+  }
+  if(trainBlock!==target.goals.at(-1).block)return;
+  $('prompt').textContent='Exercise complete';$('hint').textContent='Train has arrived and the blocks behind it are clear. Select New exercise to start again.';target=null;
+}
+function toggleBlock(b){
+  if(coachBlock&&b.blocks.includes(coachBlock)&&occupied.has(coachBlock)){status('Carriages remain occupied in Platform 1 for this exercise.',true);return}
+  const already=b.blocks.some(n=>occupied.has(n));
+  if(already&&target&&b.blocks.includes(trainBlock)){status('Move the train forward before clearing its occupied block.',true);return}
+  for(const n of b.blocks){if(already){occupied.delete(n);pendingClears.delete(n)}else occupied.add(n)}
+  status(`${already?'Cleared':'Occupied'}: ${b.blocks.join(', ')}`);
+  if(!already){
+    for(const r of [...active]){
+      if(r.setting)continue;
+      const blocks=routeBlocks(r);let furthest=-1;
+      for(const n of b.blocks)furthest=Math.max(furthest,blocks.indexOf(n));
+      if(furthest<0)continue;
+      const origin=r.orderedBlocks?.[0];
+      const canMove=target&&!target.arrived&&(r.guidedMoved?trainBlock===blocks[r.guidedCursor]:trainBlock===origin)&&
+        (!target.firstEntrance||target.started||r.a===target.firstEntrance);
+      if(canMove&&furthest>(r.guidedCursor??-1)){
+        if(trainBlock&&trainBlock!==blocks[furthest]&&trainBlock!==coachBlock&&occupied.has(trainBlock))pendingClears.add(trainBlock);
+        trainBlock=blocks[furthest];r.guidedMoved=true;r.guidedCursor=furthest;target.started=true;
+      }
+      r.entered=true;
+      for(let j=0;j<=furthest;j++)r.released.add(blocks[j]);
+      if(furthest===blocks.length-1){progressExercise(r);release(r,'Route cleared by block detection')}
+    }
+  }
+  finishGuidedIfClear();render();
+}
 function release(r,msg){active=active.filter(x=>x!==r);status(`${msg}: ${short(r.a)} to ${short(r.b)}`);render()}
 function permissiveDestination(route){const last=routeBlocks(route).at(-1);return !!data.blockInfo[last]?.permissive}
 function conflict(route,allowPermissive=true){const blocks=routeBlocks(route);if(route.b==='NX CHJ-02 (CRS Panel)'&&occupied.has('WIN NT26>>CHJ-02 (A)'))return 'no Down Line authority (train on line)';if(blocks.some(n=>occupied.has(n)&&!(allowPermissive&&n===blocks.at(-1)&&permissiveDestination(route))))return 'track occupied';const turnouts=new Map(route.edges.map(i=>data.edges[i]).filter(e=>e.turnout).map(e=>[e.turnout,e.state]));if(active.some(r=>routeBlocks(r).some(n=>blocks.includes(n)&&!r.released.has(n))||r.edges.some(i=>{const e=data.edges[i];return turnouts.has(e.turnout)&&turnouts.get(e.turnout)!==e.state})))return 'conflicting route set';return ''}
@@ -70,16 +127,16 @@ function press(id){if(pendingRequest){status('Route setting in progress');return
 const originalDraw=draw;
 draw=function(){originalDraw();for(const [i,e] of data.edges.entries()){if(!e.block||data.blockInfo[e.block]?.external||data.blockButtons.some(b=>b.blocks.includes(e.block)))continue;const path=trackEls[i];path.style.cursor='pointer';path.addEventListener('click',()=>toggleBlock({blocks:[e.block]}));}};
 const mainExercises=[
-    {"name":"Castle Hill Junction to Shed End platform 2","stops":["CHJ-02","CSJ-01","SHD-01","SHD-07"],"briefs":["Take the north side of the circuit towards Carriage Siding Junction.","Continue to the Shed End approach.","Bring the train into platform 2."]},
+    {"name":"Castle Hill Junction to Shed End platform 2","stops":["CHJ-02","CSJ-01","SHD-01","SHD-07"],"briefs":["Continue towards Carriage Siding Junction.","Continue to the Shed End approach.","Bring the train into platform 2."]},
     {"name":"Castle Hill Junction to Buddleia platform 3","stops":["CHJ-02","BUD-15","BUD-07"],"briefs":["Take the direct approach to Buddleia.","Bring the train into platform 3."]},
     {"name":"Castle Hill Junction to Shed End platform 4 via Buddleia platform 3","stops":["CHJ-02","BUD-15","BUD-07","SHD-14","SHD-06"],"briefs":["Approach Buddleia from Castle Hill Junction.","Call at platform 3.","Continue from platform 3 towards Shed End.","Bring the train into Shed End platform 4."]},
     {"name":"Shed End siding 3 to Buddleia platform 3","stops":["SES Siding 3 Depart","CSJ-04","CHJ-01","BUD-15","BUD-07"],"briefs":["Depart the siding at SHD-13 towards Carriage Siding Junction.","Continue towards Castle Hill Junction.","Work round to the Buddleia approach.","Bring the train into platform 3."]},
     {"name":"Shed End platform 4 to Buddleia platform 2 clockwise","stops":["SHD-09","BUD-01","BUD-06"],"briefs":["Depart clockwise from the SHD-09 end of platform 4.","Bring the train into Buddleia platform 2."]},
     {"name":"Carriage siding to the NCB reception road via the slow line","stops":["CSJ-02","SHD-01","SHD-16","BUD-03","BUD-12"],"briefs":["Bring the train out of the carriage siding.","Take the slow line via SHD-16.","Continue on the slow line to BUD-03.","Route the train into the NCB reception road."]},
-    {"name":"Shed End platform 2 to the Buddleia parcels bay","stops":["SHD-07","BUD-02","BUD Parcels Buffer"],"briefs":["Depart platform 2 towards the Buddleia main line approach.","Bring the parcels train into the bay."]},
+    {"name":"Shed End platform 2 to the Buddleia parcels bay","stops":["SHD-07","BUD-02","BUD #B New Siding"],"briefs":["Depart platform 2 towards Buddleia on a valid approach.","Bring the parcels train into the bay."]},
     {"name":"Buddleia platform 3 to Shed End platform 3","stops":["BUD-07","SHD-14","SHD-05"],"briefs":["Depart platform 3 towards Shed End.","Bring the train into Shed End platform 3."]}
 ].map(({name,stops,briefs})=>({name,briefs,steps:stops.slice(1).map((exit,i)=>['NX '+stops[i],'NX '+exit])}));
-function exercise(chosenIndex){active=[];occupied.clear();pendingClears.clear();pendingRequest=null;trainBlock=null;coachBlock=null;clearSelection();const list=(data.panel==='main'?mainExercises:exercises).filter(e=>e.steps.every(([a,b])=>data.routes.some(r=>r.a===a&&r.b===b&&r.verified)));if(!list.length)return;lastExercise=Number.isInteger(chosenIndex)&&chosenIndex>=0&&chosenIndex<list.length?chosenIndex:(lastExercise+1)%list.length;target={...list[lastExercise],index:0};$('exercise-choice').disabled=false;$('exercise-choice').value=String(lastExercise);$('prompt-label').textContent=`OPERATING EXERCISE ${lastExercise+1} OF ${list.length}`;$('prompt').textContent=target.name;stageHint();const first=data.routes.find(r=>r.a===target.steps[0][0]&&r.b===target.steps[0][1]);if(first?.orderedBlocks?.length){trainBlock=first.orderedBlocks[0];occupied.add(trainBlock)}render()}
+function exercise(chosenIndex){active=[];occupied.clear();pendingClears.clear();pendingRequest=null;trainBlock=null;coachBlock=null;clearSelection();const list=(data.panel==='main'?mainExercises:exercises).filter(e=>e.steps.every(([a,b])=>data.routes.some(r=>r.a===a&&r.b===b&&r.verified)));if(!list.length)return;lastExercise=Number.isInteger(chosenIndex)&&chosenIndex>=0&&chosenIndex<list.length?chosenIndex:(lastExercise+1)%list.length;target={...list[lastExercise],index:0,goals:guidedGoals(list[lastExercise],data),firstEntrance:list[lastExercise].name.includes("clockwise")?list[lastExercise].steps[0][0]:null,started:false,arrived:false};$('exercise-choice').disabled=false;$('exercise-choice').value=String(lastExercise);$('prompt-label').textContent=`OPERATING EXERCISE ${lastExercise+1} OF ${list.length}`;$('prompt').textContent=target.name;stageHint();const first=data.routes.find(r=>r.a===target.steps[0][0]&&r.b===target.steps[0][1]);if(first?.orderedBlocks?.length){trainBlock=first.orderedBlocks[0];occupied.add(trainBlock)}render()}
 function changeMode(){if($('mode').value==='guided')exercise();else{$('exercise-choice').disabled=true;$('exercise-choice').value='';target=null;trainBlock=null;coachBlock=null;$('prompt-label').textContent='FREE PRACTICE';$('prompt').textContent='Set an NX route';$('hint').textContent='Select any verified entrance and exit. Reselect the same pair to cancel; toggle block detection to clear down progressively.'}render()}
 
 // Apply the JMRI-exported visual layers, rather than inventing replacements.
