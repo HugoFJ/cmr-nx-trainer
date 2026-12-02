@@ -1,0 +1,141 @@
+name: Validate flexible guided journeys
+on:
+  push:
+    paths:
+      - '.github/workflows/trainer-journeys.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch exercise tracking and test both panels
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('index.html')
+          s=p.read_bytes().decode('utf-8')
+          original=s
+          def replace(a,b):
+              global s
+              assert s.count(a)==1, a[:120]
+              s=s.replace(a,b,1)
+          def line_function(name,body):
+              global s
+              matches=list(re.finditer(r'^function '+name+r'\([^\n]*',s,re.M))
+              assert matches,name
+              m=matches[-1]
+              s=s[:m.start()]+body+s[m.end():]
+          replace('Take the north side of the circuit towards Carriage Siding Junction.','Continue towards Carriage Siding Junction.')
+          replace('"BUD-02","BUD Parcels Buffer"','"BUD-02","BUD #B New Siding"')
+          replace('Depart platform 2 towards the Buddleia main line approach.','Depart platform 2 towards Buddleia on a valid approach.')
+          replace('Draw the stock out of the goods loop onto the release road.','Choose a suitable shunting route out of the goods loop.')
+          replace('Reverse the stock from the release road into the carriage sidings.','Reverse as required and shunt the stock into the carriage sidings.')
+          line_function('stageHint',"""function stageHint(){
+            if(!target)return;
+            const goal=target.goals[target.index];
+            $('hint').textContent=(goal?.hint||'Choose a valid route towards the requested destination.')+' Set the NX route, move the train using block detection, and clear the blocks behind it. Reversals and alternative verified routes are permitted where appropriate.';
+          }""")
+          line_function('progressExercise',"""function guidedGoals(e,d){
+            const route=(i)=>d.routes.find(r=>r.verified&&r.a===e.steps[i][0]&&r.b===e.steps[i][1]);
+            const end=i=>route(i).orderedBlocks.at(-1);
+            const final={block:end(e.steps.length-1),hint:'Bring the train into the requested destination.'};
+            if(e.coachAfter)return [
+              {block:end(e.coachAfter-1),hint:'Arrive in Platform 1 before releasing the locomotive.',coach:true},
+              {block:end(e.coachAfter),hint:'Uncouple the locomotive, leave the stock in Platform 1 and move onto the release road.'},
+              {...final,hint:'Move the light engine to the engine shed.'}
+            ];
+            if(e.name.includes('via Buddleia platform 3'))return [{block:end(1),hint:'Call at Buddleia Platform 3.'},final];
+            if(e.name.includes('via the slow line'))return [{block:'SEJ to BUD UP Slow Shunt',hint:'Use the slow line towards Buddleia.'},final];
+            return [final];
+          }
+          function progressExercise(r){
+            if(!target||!r.guidedMoved)return;
+            const goal=target.goals[target.index];
+            if(trainBlock!==goal.block)return;
+            if(goal.coach){coachBlock='CRS-01<>CRS-NT70 (P)';occupied.add(coachBlock);pendingClears.delete(coachBlock);}
+            target.index++;
+            if(target.index===target.goals.length){target.arrived=true;finishGuidedIfClear()}else stageHint();
+          }
+          function finishGuidedIfClear(){
+            if(!target?.arrived)return;
+            if([...pendingClears].some(n=>n!==coachBlock&&occupied.has(n))){
+              $('hint').textContent='Destination reached. Clear the blocks behind the train before completing the exercise.';return;
+            }
+            if(trainBlock!==target.goals.at(-1).block)return;
+            $('prompt').textContent='Exercise complete';$('hint').textContent='Train has arrived and the blocks behind it are clear. Select New exercise to start again.';target=null;
+          }""")
+          line_function('toggleBlock',"""function toggleBlock(b){
+            if(coachBlock&&b.blocks.includes(coachBlock)&&occupied.has(coachBlock)){status('Carriages remain occupied in Platform 1 for this exercise.',true);return}
+            const already=b.blocks.some(n=>occupied.has(n));
+            if(already&&target&&b.blocks.includes(trainBlock)){status('Move the train forward before clearing its occupied block.',true);return}
+            for(const n of b.blocks){if(already){occupied.delete(n);pendingClears.delete(n)}else occupied.add(n)}
+            status(\`\${already?'Cleared':'Occupied'}: \${b.blocks.join(', ')}\`);
+            if(!already){
+              for(const r of [...active]){
+                if(r.setting)continue;
+                const blocks=routeBlocks(r);let furthest=-1;
+                for(const n of b.blocks)furthest=Math.max(furthest,blocks.indexOf(n));
+                if(furthest<0)continue;
+                const origin=r.orderedBlocks?.[0];
+                const canMove=target&&!target.arrived&&(r.guidedMoved?trainBlock===blocks[r.guidedCursor]:trainBlock===origin)&&
+                  (!target.firstEntrance||target.started||r.a===target.firstEntrance);
+                if(canMove&&furthest>(r.guidedCursor??-1)){
+                  if(trainBlock&&trainBlock!==blocks[furthest]&&trainBlock!==coachBlock&&occupied.has(trainBlock))pendingClears.add(trainBlock);
+                  trainBlock=blocks[furthest];r.guidedMoved=true;r.guidedCursor=furthest;target.started=true;
+                }
+                r.entered=true;
+                for(let j=0;j<=furthest;j++)r.released.add(blocks[j]);
+                if(furthest===blocks.length-1){progressExercise(r);release(r,'Route cleared by block detection')}
+              }
+            }
+            finishGuidedIfClear();render();
+          }""".replace('\\`','`').replace('\\$','$'))
+          replace('target={...list[lastExercise],index:0};$(\'exercise-choice\')','target={...list[lastExercise],index:0,goals:guidedGoals(list[lastExercise],data),firstEntrance:list[lastExercise].name.includes("clockwise")?list[lastExercise].steps[0][0]:null,started:false,arrived:false};$(\'exercise-choice\')')
+          assert original[original.index('const PANEL_DATA='):original.index('const $=')]==s[s.index('const PANEL_DATA='):s.index('const $=')]
+          p.write_bytes(s.encode('utf-8'))
+          script=s.split('<script>',1)[1].rsplit('</script>',1)[0]
+          Path('/tmp/trainer.js').write_text(script)
+          # Load only exercise definitions and movement functions into a test harness.
+          def extract(start,end):
+              return script[script.index(start):script.index(end,script.index(start))]
+          data=extract('const PANEL_DATA=','const $=')
+          crs=extract('const exercises=[','function exercise()')
+          main=extract('const mainExercises=[','function exercise(chosenIndex)')
+          goals=extract('function guidedGoals','function release(r,msg)',)
+          Path('/tmp/journey-test.js').write_text(data+crs+main+goals+'''
+          const assert=require('node:assert/strict');
+          let data, target, trainBlock, coachBlock, active=[], pendingClears=new Set(), occupied=new Set();
+          let fields={};const $=id=>fields[id]??=( {textContent:''});
+          const status=()=>{},render=()=>{},stageHint=()=>{};
+          function routeBlocks(r){return r.orderedBlocks.slice(1)}
+          function release(r){active=active.filter(x=>x!==r)}
+          function routes(d){return d.routes.filter(r=>r.verified)}
+          function route(d,a,b){const r=routes(d).find(r=>r.a===a&&r.b===b);assert.ok(r,a+' -> '+b);return r}
+          function init(d,e){data=d;target={...e,index:0,goals:guidedGoals(e,d),firstEntrance:e.name.includes('clockwise')?e.steps[0][0]:null};trainBlock=route(d,...e.steps[0]).orderedBlocks[0];coachBlock=null;active=[];pendingClears.clear();occupied=new Set([trainBlock]);fields={}}
+          function move(a,b){let r={...route(data,a,b),released:new Set()};assert.equal(r.orderedBlocks[0],trainBlock);active.push(r);for(const n of routeBlocks(r)){let prev=trainBlock;if(!occupied.has(n))toggleBlock({blocks:[n]});if(prev!==trainBlock&&prev!==coachBlock&&occupied.has(prev))toggleBlock({blocks:[prev]});}assert.equal(trainBlock,r.orderedBlocks.at(-1));}
+          for(const [d,es] of [[PANEL_DATA.crs,exercises],[PANEL_DATA.main,mainExercises]]){for(const e of es){init(d,e);for(const [a,b] of e.steps)move(a,b);assert.equal(target,null,e.name);}}
+          const c=PANEL_DATA.crs,m=PANEL_DATA.main;
+          for(const path of [
+            [['NX-CRS-16','NX-CRS-06B'],['NX-CRS-06','NX-CRS-03'],['NX-CRS-03','NX CRS-15 #B']],
+            [['NX-CRS-16','NX-CRS-07A'],['NX-CRS-07','NX CRS-15 #B']],
+            [['NX-CRS-16','NX-CRS-10A'],['NX-CRS-10','NX CRS-15 #B']],
+            [['NX-CRS-16','NX-CRS-11B'],['NX-CRS-11','NX CRS-15 #B']]
+          ]){init(c,exercises[4]);for(const [a,b] of path)move(a,b);assert.equal(target,null);}
+          init(m,mainExercises[3]);for(const [a,b] of [['NX SES Siding 3 Depart','NX CSJ-05'],['NX CSJ-05','NX CHJ-01'],...mainExercises[3].steps.slice(2)])move(a,b);assert.equal(target,null);
+          init(m,mainExercises[6]);move('NX SHD-07','NX BUD-03');move('NX BUD-03','NX BUD #B New Siding');assert.equal(target,null);
+          init(c,exercises[4]);const unrelated={...route(c,'NX-CRS-03','NX CRS-15 #B'),released:new Set()};active.push(unrelated);toggleBlock({blocks:[unrelated.orderedBlocks.at(-1)]});assert.equal(target.index,0);assert.notEqual(trainBlock,unrelated.orderedBlocks.at(-1));
+          console.log('16 original journeys, 6 alternate journeys, and disconnected movement rejection passed');
+          ''')
+          PY
+          node --check /tmp/trainer.js
+          node /tmp/journey-test.js
+      - name: Commit verified changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "Accept alternative verified routes with continuous train movement"
+          git push origin HEAD:main
