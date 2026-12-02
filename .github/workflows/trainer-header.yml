@@ -1,0 +1,42 @@
+name: Move trainer controls into main header
+on:
+  push:
+    paths:
+      - '.github/workflows/trainer-header.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Move controls and validate
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('index.html')
+          s=p.read_bytes().decode('utf-8')
+          old=s
+          toolbar=re.search(r'<section class="toolbar">.*?</section>',s).group()
+          assert s.count(toolbar)==1
+          assert s.count('</header>')==1
+          s=s.replace(toolbar,'').replace('</header>',toolbar+'</header>',1)
+          css='header{gap:12px;flex-wrap:wrap;padding:12px 24px}header>div:first-child{flex:0 0 auto}header .badge{display:none}header .toolbar{margin:0;flex:1;align-items:center;justify-content:center;gap:8px}header .toolbar>div{min-width:0}header .toolbar label{font-size:11px;margin-bottom:3px}header .toolbar select,header .toolbar button{font-size:13px;padding:7px 9px}header .toolbar .score{margin-left:auto;white-space:nowrap}header #exercise-choice{width:min(300px,75vw)}main{padding-top:10px}@media(max-width:900px){header .toolbar{flex-basis:100%;justify-content:flex-start}}'
+          assert s.count('</style>')==1
+          s=s.replace('</style>',css+'</style>',1)
+          assert s.index('<header>')<s.index('class="toolbar"')<s.index('</header>')<s.index('class="panel-wrap"')<s.index('class="brief"')
+          assert old[old.index('<script>'):]==s[s.index('<script>'):]
+          p.write_bytes(s.encode('utf-8'))
+          status=Path('PROJECT_STATUS.md')
+          t=status.read_text()
+          t=t.replace('## Outstanding work (verify against repository first)','- Main header correction: selectors and route count moved into the actual header; no change to script or panel data. Static structure validated. Live deployment and visual verification pending.\n\n## Outstanding work (verify against repository first)')
+          status.write_text(t)
+          PY
+      - name: Commit validated header
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html PROJECT_STATUS.md
+          git commit -m "Move trainer controls into actual main header"
+          git push origin HEAD:main
